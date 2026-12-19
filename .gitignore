@@ -6,3 +6,6 @@ db
 workdir/*
 !workdir/repo_will_go_here.txt
 .DS_Store
+venv/
+__pycache__/
+*.py[cod]
