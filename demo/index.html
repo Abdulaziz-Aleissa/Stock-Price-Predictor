@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Price Predictor — Live Demo</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E📈%3C/text%3E%3C/svg%3E">
+<meta name="description" content="Gradient Boosting next-close predictions for AAPL, MSFT, NVDA, Saudi Aramco and Al Rajhi — static snapshot demo. Educational only, not financial advice.">
+<style>
+  :root{
+    --bg:#0f172a; --bg2:#1e293b; --card:rgba(30,41,59,.65); --border:rgba(148,163,184,.16);
+    --text:#f8fafc; --muted:#94a3b8; --accent:#3b82f6; --accent2:#60a5fa;
+    --up:#22c55e; --down:#ef4444; --warn:#f59e0b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text);
+       background:linear-gradient(135deg,var(--bg) 0%,var(--bg2) 100%);min-height:100vh}
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 18px 48px}
+  header h1{margin:0 0 6px;font-size:clamp(26px,4.5vw,38px);letter-spacing:-.02em}
+  header h1 .grad{background:linear-gradient(90deg,var(--accent2),#34d399);-webkit-background-clip:text;background-clip:text;color:transparent}
+  header p{margin:0;color:var(--muted);max-width:720px;line-height:1.55}
+  .badge{display:inline-block;margin-bottom:12px;padding:4px 10px;border:1px solid var(--border);
+         border-radius:999px;font-size:12px;color:var(--accent2);background:rgba(59,130,246,.12)}
+  .tickers{display:flex;flex-wrap:wrap;gap:8px;margin:24px 0 18px}
+  .tickers button{appearance:none;border:1px solid var(--border);background:var(--card);color:var(--text);
+    padding:9px 16px;border-radius:999px;font-size:14px;font-weight:600;cursor:pointer;transition:.15s}
+  .tickers button small{display:block;font-size:11px;font-weight:400;color:var(--muted)}
+  .tickers button:hover{border-color:var(--accent)}
+  .tickers button.active{background:var(--accent);border-color:var(--accent);color:#fff}
+  .tickers button.active small{color:#dbeafe}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px}
+  .card .label{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:8px}
+  .card .value{font-size:clamp(20px,3vw,28px);font-weight:700}
+  .card .sub{margin-top:6px;font-size:13px;color:var(--muted)}
+  .up{color:var(--up)} .down{color:var(--down)}
+  .panel{margin-top:14px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px}
+  .panel h2{margin:0 0 4px;font-size:17px}
+  .panel .hint{color:var(--muted);font-size:13px;margin:0 0 12px;line-height:1.5}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:8px}
+  .legend i{display:inline-block;width:18px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+  svg.chart{width:100%;height:auto;display:block}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  td{padding:8px 4px;border-bottom:1px solid var(--border)}
+  td:last-child{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+  tr:last-child td{border-bottom:none}
+  .feat{display:grid;grid-template-columns:130px 1fr 52px;gap:10px;align-items:center;font-size:13.5px;padding:6px 0}
+  .feat .bar{height:8px;border-radius:4px;background:rgba(148,163,184,.18);overflow:hidden}
+  .feat .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#34d399)}
+  .feat .pct{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+  .verdict{border-left:3px solid var(--warn);padding:10px 14px;background:rgba(245,158,11,.08);
+           border-radius:0 10px 10px 0;font-size:14px;line-height:1.6;margin-top:14px}
+  footer{margin-top:26px;color:var(--muted);font-size:13px;line-height:1.7}
+  footer a{color:var(--accent2)}
+  .error{color:var(--down)}
+  @media (max-width:760px){.grid{grid-template-columns:1fr 1fr}.cols{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="badge">Live demo · static snapshot</span>
+    <h1>Stock Price <span class="grad">Predictor</span></h1>
+    <p>Next-close predictions from a scikit-learn Gradient Boosting model over engineered
+       price features (SMA, RSI, MACD, volatility) — the same approach as the full Flask app.
+       Pick a ticker, including two Tadawul names.</p>
+  </header>
+
+  <nav class="tickers" id="tickers" aria-label="Ticker selector"></nav>
+  <main id="app"><p class="hint">Loading snapshot data…</p></main>
+
+  <footer id="footer"></footer>
+</div>
+
+<script>
+"use strict";
+const fmt = (n, cur) => n.toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2}) + " " + cur;
+const signed = n => (n > 0 ? "+" : "") + n.toFixed(2) + "%";
+const cls = n => n > 0 ? "up" : n < 0 ? "down" : "";
+
+function chartSVG(t) {
+  const {dates, close, sma_20, sma_50} = t.history;
+  const W = 1000, H = 340, P = {l:8, r:56, t:14, b:30};
+  const all = [...close, ...sma_20, ...sma_50, t.prediction.next_close];
+  let min = Math.min(...all), max = Math.max(...all);
+  const pad = (max - min) * 0.06 || 1; min -= pad; max += pad;
+  const n = close.length; // prediction point sits one step past the end
+  const x = i => P.l + (i / n) * (W - P.l - P.r);
+  const y = v => P.t + (1 - (v - min) / (max - min)) * (H - P.t - P.b);
+  const line = arr => arr.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ");
+  const area = line(close) + ` L${x(n-1).toFixed(1)},${H-P.b} L${x(0).toFixed(1)},${H-P.b} Z`;
+  const grid = [0, .25, .5, .75, 1].map(f => {
+    const v = min + f * (max - min), yy = y(v);
+    return `<line x1="${P.l}" x2="${W-P.r}" y1="${yy}" y2="${yy}" stroke="rgba(148,163,184,.14)"/>
+            <text x="${W-P.r+8}" y="${yy+4}" fill="#94a3b8" font-size="12">${v.toFixed(v < 100 ? 1 : 0)}</text>`;
+  }).join("");
+  const ticks = [0, Math.floor(n/2), n-1].map(i =>
+    `<text x="${x(i)}" y="${H-8}" fill="#94a3b8" font-size="12" text-anchor="${i===0?"start":i===n-1?"end":"middle"}">${dates[i]}</text>`).join("");
+  const px = x(n), py = y(t.prediction.next_close), lx = x(n-1), ly = y(close[n-1]);
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Price history chart for ${t.symbol}">
+    ${grid}
+    <path d="${area}" fill="rgba(59,130,246,.14)"/>
+    <path d="${line(sma_50)}" fill="none" stroke="#f59e0b" stroke-width="1.6" opacity=".85"/>
+    <path d="${line(sma_20)}" fill="none" stroke="#34d399" stroke-width="1.6" opacity=".9"/>
+    <path d="${line(close)}" fill="none" stroke="#60a5fa" stroke-width="2.4"/>
+    <line x1="${lx}" y1="${ly}" x2="${px}" y2="${py}" stroke="#f8fafc" stroke-width="2" stroke-dasharray="5 4"/>
+    <circle cx="${lx}" cy="${ly}" r="4" fill="#60a5fa"/>
+    <circle cx="${px}" cy="${py}" r="5" fill="#0f172a" stroke="#f8fafc" stroke-width="2.4"/>
+    <text x="${px}" y="${py - 12}" fill="#f8fafc" font-size="13" font-weight="700" text-anchor="end">pred ${t.prediction.next_close}</text>
+    ${ticks}
+  </svg>`;
+}
+
+function render(t, meta) {
+  const bt = t.backtest, ind = t.indicators, cur = t.currency;
+  const beatsNaive = bt.mae < bt.naive_mae;
+  document.getElementById("app").innerHTML = `
+    <section class="grid">
+      <div class="card"><div class="label">${t.symbol} · ${t.name}</div>
+        <div class="value">${fmt(t.latest_close, cur)}</div>
+        <div class="sub">Last close ${t.as_of} · <span class="${cls(t.day_change_pct)}">${signed(t.day_change_pct)}</span> on the day</div></div>
+      <div class="card"><div class="label">Predicted next close</div>
+        <div class="value">${fmt(t.prediction.next_close, cur)}</div>
+        <div class="sub">Implied move <span class="${cls(t.prediction.implied_move_pct)}">${signed(t.prediction.implied_move_pct)}</span></div></div>
+      <div class="card"><div class="label">Backtest MAE (hold-out)</div>
+        <div class="value">${fmt(bt.mae, cur)}</div>
+        <div class="sub">Naive “tomorrow = today” MAE: ${fmt(bt.naive_mae, cur)}</div></div>
+      <div class="card"><div class="label">Directional accuracy</div>
+        <div class="value">${bt.directional_accuracy_pct}%</div>
+        <div class="sub">Last ${bt.test_sessions} sessions, chronological hold-out</div></div>
+    </section>
+
+    <section class="panel">
+      <h2>Price history — last ${t.history.close.length} sessions</h2>
+      <p class="hint">${t.market} · snapshot as of ${t.as_of} · dashed step is the model’s next-close prediction.</p>
+      <div class="legend">
+        <span><i style="background:#60a5fa"></i>Close</span>
+        <span><i style="background:#34d399"></i>SMA 20</span>
+        <span><i style="background:#f59e0b"></i>SMA 50</span>
+        <span><i style="background:#f8fafc"></i>Prediction</span>
+      </div>
+      ${chartSVG(t)}
+    </section>
+
+    <div class="cols">
+      <section class="panel">
+        <h2>Indicators the model sees</h2>
+        <p class="hint">Latest feature values feeding the prediction.</p>
+        <table>
+          <tr><td>SMA 20</td><td>${fmt(ind.sma_20, cur)}</td></tr>
+          <tr><td>SMA 50</td><td>${fmt(ind.sma_50, cur)}</td></tr>
+          <tr><td>RSI (14)</td><td>${ind.rsi_14}</td></tr>
+          <tr><td>MACD / signal</td><td>${ind.macd} / ${ind.macd_signal}</td></tr>
+          <tr><td>Volatility (20d, daily σ)</td><td>${ind.volatility_20d_pct}%</td></tr>
+          <tr><td>Volume (last session)</td><td>${ind.volume.toLocaleString("en-US")}</td></tr>
+        </table>
+      </section>
+      <section class="panel">
+        <h2>Honest backtest</h2>
+        <p class="hint">${bt.method}. Trained on ${t.sessions} sessions of history.</p>
+        <table>
+          <tr><td>MAE</td><td>${fmt(bt.mae, cur)}</td></tr>
+          <tr><td>RMSE</td><td>${fmt(bt.rmse, cur)}</td></tr>
+          <tr><td>MAPE</td><td>${bt.mape_pct}%</td></tr>
+          <tr><td>Directional accuracy</td><td>${bt.directional_accuracy_pct}%</td></tr>
+          <tr><td>Naive baseline MAE</td><td>${fmt(bt.naive_mae, cur)}</td></tr>
+        </table>
+        <div class="verdict">${beatsNaive
+          ? "On this hold-out the model’s average error beats the naive “tomorrow = today” baseline — still, treat the prediction as an educational estimate, not a signal."
+          : "Straight talk: on this hold-out the model’s average error is <strong>worse</strong> than the naive “tomorrow = today” baseline. That’s typical for next-day price prediction — the demo shows the full pipeline honestly rather than cherry-picking a flattering metric."}</div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <h2>What the model leans on</h2>
+      <p class="hint">Gradient Boosting feature importances for ${t.symbol}.</p>
+      ${t.top_features.map(f => `
+        <div class="feat"><span>${f.feature}</span>
+          <span class="bar"><i style="width:${Math.min(100, f.importance_pct)}%"></i></span>
+          <span class="pct">${f.importance_pct}%</span></div>`).join("")}
+    </section>`;
+
+  document.getElementById("footer").innerHTML = `
+    <p><strong>Educational demo — not financial advice.</strong> Prices are a real market-data
+    snapshot (yfinance) as of each ticker’s last session shown above, generated ${meta.generated_at};
+    this page does not update live. Model: ${meta.model}.</p>
+    <p>The full Flask app — search any ticker, portfolio, watchlist, alerts and paper trading —
+    runs locally from the <a href="https://github.com/Abdulaziz-Aleissa/Stock-Price-Predictor">GitHub repo</a>.
+    Regenerate this snapshot anytime with <code>python demo/generate_demo_data.py</code>.</p>`;
+}
+
+fetch("data.json")
+  .then(r => { if (!r.ok) throw new Error("data.json " + r.status); return r.json(); })
+  .then(meta => {
+    const nav = document.getElementById("tickers");
+    const wanted = new URLSearchParams(location.search).get("ticker");
+    let current = meta.tickers.find(t => t.symbol === wanted) || meta.tickers[0];
+    meta.tickers.forEach(t => {
+      const b = document.createElement("button");
+      b.innerHTML = `${t.symbol}<small>${t.name}</small>`;
+      b.dataset.symbol = t.symbol;
+      b.onclick = () => {
+        current = t;
+        history.replaceState(null, "", "?ticker=" + encodeURIComponent(t.symbol));
+        nav.querySelectorAll("button").forEach(x => x.classList.toggle("active", x === b));
+        render(t, meta);
+      };
+      if (t === current) b.classList.add("active");
+      nav.appendChild(b);
+    });
+    render(current, meta);
+  })
+  .catch(e => {
+    document.getElementById("app").innerHTML =
+      `<p class="error">Could not load demo data (${e.message}). Serve this folder over HTTP — opening the file directly blocks the data fetch.</p>`;
+  });
+</script>
+</body>
+</html>
